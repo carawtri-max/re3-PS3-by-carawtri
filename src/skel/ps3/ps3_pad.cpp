@@ -16,6 +16,16 @@
 
 #include "ps3_platform.h"
 #include "ps3_kbm.h"
+#include "skeleton.h"
+#include "Clock.h"
+#include "Weather.h"
+#include "Hud.h"
+#include "Vehicle.h"
+#include "Timer.h"
+#include "Weapon.h"
+#include <stdio.h>
+#include <math.h>
+
 
 #define STICK_CENTER 128
 #define PLAY_PORT 0	// pad number 1
@@ -264,6 +274,193 @@ KbmStick(int16_t v)
 	return f;
 }
 
+
+// Forward full USB Keyboard (A-Z, 0-9, Numpad 0-9 + ops, Arrows, Space/Enter/Tab/BS/Esc/Nav)
+// directly to re3's real PC RsKeyboardEventHandler so Redefine Controls & Pause Menu work 100% like PC!
+static void
+PS3_ForwardNumpadEvents(const PS3KBMState &st)
+{
+	static const struct { unsigned char hid; RwInt32 rs_code; } kKeyMap[] = {
+		// Numpad 0-9 & operators
+		{ 0x62, rsPADINS   }, { 0x59, rsPADEND   }, { 0x5A, rsPADDOWN  }, { 0x5B, rsPADPGDN  },
+		{ 0x5C, rsPADLEFT  }, { 0x5D, rsPAD5     }, { 0x5E, rsPADRIGHT }, { 0x5F, rsPADHOME  },
+		{ 0x60, rsPADUP    }, { 0x61, rsPADPGUP  }, { 0x58, rsPADENTER }, { 0x63, rsPADDEL   },
+		{ 0x54, rsDIVIDE   }, { 0x55, rsTIMES    }, { 0x56, rsMINUS    }, { 0x57, rsPLUS     },
+		// Letters A-Z
+		{ 0x04, 'A' }, { 0x05, 'B' }, { 0x06, 'C' }, { 0x07, 'D' }, { 0x08, 'E' }, { 0x09, 'F' },
+		{ 0x0A, 'G' }, { 0x0B, 'H' }, { 0x0C, 'I' }, { 0x0D, 'J' }, { 0x0E, 'K' }, { 0x0F, 'L' },
+		{ 0x10, 'M' }, { 0x11, 'N' }, { 0x12, 'O' }, { 0x13, 'P' }, { 0x14, 'Q' }, { 0x15, 'R' },
+		{ 0x16, 'S' }, { 0x17, 'T' }, { 0x18, 'U' }, { 0x19, 'V' }, { 0x1A, 'W' }, { 0x1B, 'X' },
+		{ 0x1C, 'Y' }, { 0x1D, 'Z' },
+		// Top row 1-9, 0
+		{ 0x1E, '1' }, { 0x1F, '2' }, { 0x20, '3' }, { 0x21, '4' }, { 0x22, '5' },
+		{ 0x23, '6' }, { 0x24, '7' }, { 0x25, '8' }, { 0x26, '9' }, { 0x27, '0' },
+		// Core PC keys & arrows
+		{ 0x28, rsENTER }, { 0x29, rsESC }, { 0x2A, rsBACKSP }, { 0x2B, rsTAB }, { 0x2C, ' ' },
+		{ 0x49, rsINS }, { 0x4A, rsHOME }, { 0x4B, rsPGUP }, { 0x4C, rsDEL }, { 0x4D, rsEND }, { 0x4E, rsPGDN },
+		{ 0x4F, rsRIGHT }, { 0x50, rsLEFT }, { 0x51, rsDOWN }, { 0x52, rsUP },
+	};
+	static const int kNumKeys = (int)(sizeof(kKeyMap) / sizeof(kKeyMap[0]));
+	static bool prev_down[80] = { false };
+	for (int i = 0; i < kNumKeys; i++) {
+		bool now = (i < 10) ? (ps3_kbm_is_hid_down(kKeyMap[i].hid) || st.numpad[i]) : ps3_kbm_is_hid_down(kKeyMap[i].hid);
+		if (now != prev_down[i]) {
+			prev_down[i] = now;
+			RsKeyStatus ks;
+			ks.keyCharCode = kKeyMap[i].rs_code;
+			RsKeyboardEventHandler(now ? rsKEYDOWN : rsKEYUP, &ks);
+		}
+	}
+}
+
+
+// On-screen PC Toast notification via GTA's native Help Box
+static void
+PS3_ShowToast(const char *msg)
+{
+	wchar wbuf[96];
+	int i = 0;
+	for (; msg[i] && i < 95; i++)
+		wbuf[i] = (wchar)(unsigned char)msg[i];
+	wbuf[i] = 0;
+	CHud::SetHelpMessage(wbuf, true);
+}
+
+// Live PC Master + Built-in PC Trainer Hotkeys (F5, F8-F12) with On-Screen Popups
+static void
+PS3_ProcessPCHotkeys(void)
+{
+	static bool pf5 = false, pf8 = false, pf9 = false, pf10 = false, pf11 = false, pf12 = false;
+	static int s_weather = 0;
+	static int s_time_mode = 0;
+
+	bool f5  = ps3_kbm_is_hid_down(0x3E);
+	bool f8  = ps3_kbm_is_hid_down(0x41);
+	bool f9  = ps3_kbm_is_hid_down(0x42);
+	bool f10 = ps3_kbm_is_hid_down(0x43);
+	bool f11 = ps3_kbm_is_hid_down(0x44);
+	bool f12 = ps3_kbm_is_hid_down(0x45);
+
+	if (f5 && !pf5) {
+		s_time_mode = (s_time_mode + 1) % 3;
+		if (s_time_mode == 0) { CTimer::SetTimeScale(1.0f); PS3_ShowToast("PC SPEED: NORMAL (1.0x)"); }
+		else if (s_time_mode == 1) { CTimer::SetTimeScale(0.5f); PS3_ShowToast("PC BULLET-TIME: SLOW-MO (0.5x)"); }
+		else { CTimer::SetTimeScale(1.5f); PS3_ShowToast("PC TURBO: FAST (1.5x)"); }
+	}
+	if (f8 && !pf8) {
+		FrontEndMenuManager.m_PrefsFrameLimiter = !FrontEndMenuManager.m_PrefsFrameLimiter;
+		PS3_ShowToast(FrontEndMenuManager.m_PrefsFrameLimiter ? "PC FPS: 30 FPS LIMITER ON" : "PC FPS: 60 FPS UNLOCKED");
+	}
+#ifdef FREE_CAM
+	if (f9 && !pf9) {
+		TheCamera.bFreeCam = !TheCamera.bFreeCam;
+		PS3_ShowToast(TheCamera.bFreeCam ? "PC 360 FREE-CAM: ON" : "PC 360 FREE-CAM: OFF");
+	}
+#endif
+	if (f10 && !pf10) {
+		CPlayerPed *p = FindPlayerPed();
+		if (p) {
+			p->m_fHealth = 100.0f;
+			p->m_fArmour = 100.0f;
+			p->SetWantedLevel(0);
+		}
+		CVehicle *v = FindPlayerVehicle();
+		if (v) v->m_fHealth = 1000.0f;
+		PS3_ShowToast("PC TRAINER: FULL HP + ARMOR + CAR FIXED + 0 STARS");
+	}
+	if (f11 && !pf11) {
+		static const char *kWNames[4] = { "SUNNY", "CLOUDY", "RAINY", "FOGGY" };
+		s_weather = (s_weather + 1) % 4;
+		CWeather::ForceWeatherNow(s_weather);
+		char msg[64];
+		snprintf(msg, sizeof(msg), "PC WEATHER: %s", kWNames[s_weather]);
+		PS3_ShowToast(msg);
+	}
+	if (f12 && !pf12) {
+		uint8 nh = (CClock::GetHours() + 2) % 24;
+		CClock::SetGameClock(nh, 0);
+		char msg[64];
+		snprintf(msg, sizeof(msg), "PC CLOCK: %02d:00", (int)nh);
+		PS3_ShowToast(msg);
+	}
+
+
+	// --- PC Modder God-Mode Suite (Ins / Home / PgUp / PgDn / End / Del) ---
+	static bool s_god_mode = false;
+	static bool s_never_wanted = false;
+	static bool p_ins = false, p_home = false, p_pgdn = false, p_end = false, p_del = false;
+
+	bool k_ins  = ps3_kbm_is_hid_down(0x49); // Insert
+	bool k_home = ps3_kbm_is_hid_down(0x4A); // Home
+	bool k_pgup = ps3_kbm_is_hid_down(0x4B); // Page Up (Hold = Nitro)
+	bool k_del  = ps3_kbm_is_hid_down(0x4C); // Delete
+	bool k_end  = ps3_kbm_is_hid_down(0x4D); // End
+	bool k_pgdn = ps3_kbm_is_hid_down(0x4E); // Page Down
+
+	if (k_ins && !p_ins) {
+		s_god_mode = !s_god_mode;
+		PS3_ShowToast(s_god_mode ? "PC GOD MODE: ON (INVINCIBLE)" : "PC GOD MODE: OFF");
+	}
+	if (k_home && !p_home) {
+		s_never_wanted = !s_never_wanted;
+		PS3_ShowToast(s_never_wanted ? "PC NEVER WANTED: ON (COPS OFF)" : "PC NEVER WANTED: OFF");
+	}
+
+	CPlayerPed *gp = FindPlayerPed();
+	CVehicle *gv = FindPlayerVehicle();
+
+	if (s_god_mode) {
+		if (gp) { gp->m_fHealth = 100.0f; gp->m_fArmour = 100.0f; }
+		if (gv) gv->m_fHealth = 1000.0f;
+	}
+	if (s_never_wanted && gp) {
+		gp->SetWantedLevel(0);
+	}
+
+	// Page Up (Hold): Supercar Nitro Boost in vehicle
+	if (k_pgup && gv) {
+		CVector fwd = gv->GetForward();
+		gv->m_vecMoveSpeed += fwd * 0.045f;
+		float spd = gv->m_vecMoveSpeed.Magnitude();
+		if (spd > 1.85f) {
+			gv->m_vecMoveSpeed *= (1.85f / spd);
+		}
+	}
+
+	// Page Down (Tap): Super Jump on foot / Car Bunny Hop
+	if (k_pgdn && !p_pgdn) {
+		if (gv) {
+			gv->m_vecMoveSpeed.z += 0.35f;
+			PS3_ShowToast("PC CAR HYDRAULIC JUMP!");
+		} else if (gp) {
+			gp->m_vecMoveSpeed.z += 0.42f;
+			PS3_ShowToast("PC SUPER JUMP!");
+		}
+	}
+
+	// End (Tap): Max Ammo Refill for current weapon
+	if (k_end && !p_end && gp) {
+		CWeapon *w = gp->GetWeapon();
+		if (w && w->m_eWeaponType != WEAPONTYPE_UNARMED) {
+			w->m_nAmmoTotal = 9999;
+			PS3_ShowToast("PC AMMO REFILLED (9999)");
+		}
+	}
+
+	// Delete (Tap): Instant Car Repair + Emergency Stop + Upright Flip
+	if (k_del && !p_del && gv) {
+		gv->m_fHealth = 1000.0f;
+		gv->m_vecMoveSpeed = CVector(0.0f, 0.0f, 0.15f);
+		CVector fdir = gv->GetForward();
+		gv->SetHeading(atan2f(-fdir.x, fdir.y));
+		PS3_ShowToast("PC CAR REPAIRED & FLIPPED UPRIGHT");
+	}
+
+	p_ins = k_ins; p_home = k_home; p_pgdn = k_pgdn; p_end = k_end; p_del = k_del;
+
+	pf5 = f5; pf8 = f8; pf9 = f9; pf10 = f10; pf11 = f11; pf12 = f12;
+}
+
 void
 PS3_PadPoll(void)
 {
@@ -327,6 +524,8 @@ PS3_PadPoll(void)
 		}
 
 		ps3_kbm_update(in_menu, in_vehicle, in_1st_aim, allow_rmb_aim, &g_kbm_state);
+		PS3_ForwardNumpadEvents(g_kbm_state);
+		PS3_ProcessPCHotkeys();
 
 		if (g_kbm_state.cheat_count > 0) {
 			CPad *pad0 = CPad::GetPad(0);
@@ -339,11 +538,28 @@ PS3_PadPoll(void)
 		g_virtual_cursor_x += (double)g_kbm_state.mouse_dx;
 		g_virtual_cursor_y += (double)g_kbm_state.mouse_dy;
 		if (in_menu) {
-			if (g_virtual_cursor_x < 0.0)    g_virtual_cursor_x = 0.0;
-			if (g_virtual_cursor_y < 0.0)    g_virtual_cursor_y = 0.0;
-			if (g_virtual_cursor_x > 1280.0) g_virtual_cursor_x = 1280.0;
-			if (g_virtual_cursor_y > 720.0)  g_virtual_cursor_y = 720.0;
+			int32 mx = FrontEndMenuManager.m_nMouseTempPosX + (int32)(g_kbm_state.mouse_dx * 2.0f);
+			int32 my = FrontEndMenuManager.m_nMouseTempPosY + (int32)(g_kbm_state.mouse_dy * 2.0f);
+			if (mx < 0) mx = 0;
+			if (my < 0) my = 0;
+			if (mx > SCREEN_WIDTH) mx = SCREEN_WIDTH;
+			if (my > SCREEN_HEIGHT) my = SCREEN_HEIGHT;
+			FrontEndMenuManager.m_nMouseTempPosX = mx;
+			FrontEndMenuManager.m_nMouseTempPosY = my;
+			g_virtual_cursor_x = (double)mx;
+			g_virtual_cursor_y = (double)my;
 		}
+		// Properly shift OldMouseControllerState -> NewMouseControllerState so Redefine Controls
+		// & Get*MouseJustDown() accept LMB/RMB/MMB/Wheel Up/Down cleanly on PS3!
+		CPad::OldMouseControllerState = CPad::NewMouseControllerState;
+		CPad::NewMouseControllerState.Clear();
+		CPad::NewMouseControllerState.x = g_kbm_state.mouse_dx;
+		CPad::NewMouseControllerState.y = g_kbm_state.mouse_dy;
+		CPad::NewMouseControllerState.LMB = g_kbm_state.mouse_lmb;
+		CPad::NewMouseControllerState.RMB = g_kbm_state.mouse_rmb;
+		CPad::NewMouseControllerState.MMB = g_kbm_state.mouse_mmb;
+		CPad::NewMouseControllerState.WHEELUP = (g_kbm_state.mouse_wheel > 0);
+		CPad::NewMouseControllerState.WHEELDN = (g_kbm_state.mouse_wheel < 0);
 
 		if (g_kbm_state.active) {
 			if (g_kbm_state.lx != 0) axes[GLFW_GAMEPAD_AXIS_LEFT_X] = KbmStick(g_kbm_state.lx);

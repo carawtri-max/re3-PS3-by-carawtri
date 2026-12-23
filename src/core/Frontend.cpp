@@ -961,7 +961,7 @@ CMenuManager::CheckSliderMovement(int value)
 		TheCamera.m_fMouseAccelHorzntl += value * 1.0f/200.0f/15.0f;	// ???
 		TheCamera.m_fMouseAccelHorzntl = clamp(TheCamera.m_fMouseAccelHorzntl, 1.0f/3200.0f, 1.0f/200.0f);
 #ifdef FIX_BUGS
-		TheCamera.m_fMouseAccelVertical = TheCamera.m_fMouseAccelHorzntl + 0.0005f;
+		TheCamera.m_fMouseAccelVertical = TheCamera.m_fMouseAccelHorzntl;
 #else
 		TheCamera.m_fMouseAccelVertical = TheCamera.m_fMouseAccelHorzntl;
 #endif
@@ -4751,7 +4751,7 @@ CMenuManager::ProcessButtonPresses(void)
 				TheCamera.m_fMouseAccelHorzntl += (1.0f / 3000);
 				TheCamera.m_fMouseAccelHorzntl = clamp(TheCamera.m_fMouseAccelHorzntl, 1.0f / 3200, 1.0f / 200);
 #ifdef FIX_BUGS
-				TheCamera.m_fMouseAccelVertical = TheCamera.m_fMouseAccelHorzntl + 0.0005f;
+				TheCamera.m_fMouseAccelVertical = TheCamera.m_fMouseAccelHorzntl;
 #else
 				TheCamera.m_fMouseAccelVertical = TheCamera.m_fMouseAccelHorzntl;
 #endif
@@ -4761,7 +4761,7 @@ CMenuManager::ProcessButtonPresses(void)
 				TheCamera.m_fMouseAccelHorzntl -= (1.0f / 3000);
 				TheCamera.m_fMouseAccelHorzntl = clamp(TheCamera.m_fMouseAccelHorzntl, 1.0f / 3200, 1.0f / 200);
 #ifdef FIX_BUGS
-				TheCamera.m_fMouseAccelVertical = TheCamera.m_fMouseAccelHorzntl + 0.0005f;
+				TheCamera.m_fMouseAccelVertical = TheCamera.m_fMouseAccelHorzntl;
 #else
 				TheCamera.m_fMouseAccelVertical = TheCamera.m_fMouseAccelHorzntl;
 #endif
@@ -5315,11 +5315,11 @@ CMenuManager::ProcessButtonPresses(void)
 						CCamera::m_bUseMouse3rdPerson = true;
 #ifdef FIX_BUGS
 						MousePointerStateHelper.bInvertVertically = false;
-						TheCamera.m_fMouseAccelVertical = 0.003f;
+						TheCamera.m_fMouseAccelVertical = 0.0012f;
 #else
 						MousePointerStateHelper.bInvertVertically = false;
 #endif
-						TheCamera.m_fMouseAccelHorzntl = 0.0025f;
+						TheCamera.m_fMouseAccelHorzntl = 0.0012f;
 						CVehicle::m_bDisableMouseSteering = true;
 						TheCamera.m_bHeadBob = false;
 						SaveSettings();

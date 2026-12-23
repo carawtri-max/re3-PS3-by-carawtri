@@ -27,7 +27,9 @@ enum {
     HID_RIGHT = 0x4F, HID_LEFT = 0x50, HID_DOWN = 0x51, HID_UP = 0x52,
 
     // NumLock & Physical Numpad 0-9
+    HID_LBRACKET = 0x2F, HID_RBRACKET = 0x30,
     HID_F4 = 0x3D,
+    HID_KP_MINUS = 0x56, HID_KP_PLUS = 0x57,
     HID_NUMLOCK = 0x53,
     HID_KP_1 = 0x59, HID_KP_2 = 0x5A, HID_KP_3 = 0x5B,
     HID_KP_4 = 0x5C, HID_KP_5 = 0x5D, HID_KP_6 = 0x5E,
@@ -39,14 +41,16 @@ static bool s_initialized = false;
 static bool s_keys[256];
 static bool s_prev_keys[256];
 static bool s_kb_connected = false;
+static bool s_mouse_connected = false;
+static uint8_t s_mouse_buttons = 0;
 static bool s_mod_shift = false;
 static bool s_mod_ctrl = false;
 static bool s_mod_ralt = false;
 
 static bool s_hybrid_numpad_toggle = false;
 
-static float s_mouse_sens = 1.0f;
-static float s_aim_sens = 0.65f;
+static float s_mouse_sens = 0.35f;
+static float s_aim_sens = 0.55f;
 static bool s_invert_y = false;
 
 static float s_smooth_dx = 0.0f;
@@ -98,6 +102,8 @@ void ps3_kbm_init(const char* usrdir_path) {
     memset(s_prev_keys, 0, sizeof(s_prev_keys));
 
     s_kb_connected = false;
+    s_mouse_connected = false;
+    s_mouse_buttons = 0;
     s_mod_shift = false;
     s_mod_ctrl = false;
     s_mod_ralt = false;
@@ -113,6 +119,8 @@ void ps3_kbm_shutdown(void) {
     ioKbEnd();
     ioMouseEnd();
     s_kb_connected = false;
+    s_mouse_connected = false;
+    s_mouse_buttons = 0;
     s_initialized = false;
 }
 
@@ -178,6 +186,14 @@ void ps3_kbm_update(bool in_menu, bool in_vehicle, bool in_1st_aim, bool allow_r
     if (key_pressed(HID_NUMLOCK) || key_pressed(HID_F4)) {
         s_hybrid_numpad_toggle = !s_hybrid_numpad_toggle;
     }
+    if (key_pressed(HID_KP_MINUS) || key_pressed(HID_LBRACKET)) {
+        s_mouse_sens -= 0.05f;
+        if (s_mouse_sens < 0.08f) s_mouse_sens = 0.08f;
+    }
+    if (key_pressed(HID_KP_PLUS) || key_pressed(HID_RBRACKET)) {
+        s_mouse_sens += 0.05f;
+        if (s_mouse_sens > 1.50f) s_mouse_sens = 1.50f;
+    }
     bool ralt_held = s_mod_ralt;
     bool use_top_row_as_numpad = s_hybrid_numpad_toggle || ralt_held;
     out->hybrid_numpad_active = use_top_row_as_numpad;
@@ -208,20 +224,40 @@ void ps3_kbm_update(bool in_menu, bool in_vehicle, bool in_1st_aim, bool allow_r
         out->numpad[9] |= key_down(HID_9);
     }
 
-    // --- 3. Poll USB Mouse ---
+    // --- 3. Poll USB Mouse (drain packets & persist button hold state across frames, proven from reVC-PS3) ---
     mouseInfo m_info;
+    memset(&m_info, 0, sizeof(m_info));
     float raw_dx = 0.0f, raw_dy = 0.0f;
-    if (ioMouseGetInfo(&m_info) == 0 && m_info.status[0] != 0) {
-        mouseData m_data;
-        if (ioMouseGetData(0, &m_data) == 0 && m_data.update != 0) {
-            raw_dx = (float)m_data.x_axis;
-            raw_dy = (float)m_data.y_axis;
-            out->mouse_wheel = m_data.wheel;
-            out->mouse_lmb = (m_data.buttons & 0x01) != 0;
-            out->mouse_rmb = (m_data.buttons & 0x02) != 0;
-            out->mouse_mmb = (m_data.buttons & 0x04) != 0;
+    int wheel_acc = 0;
+    if (ioMouseGetInfo(&m_info) == 0) {
+        if (m_info.status[0] != 0) {
+            if (!s_mouse_connected) {
+                s_mouse_connected = true;
+                ioMouseClearBuf(0);
+                s_mouse_buttons = 0;
+            }
+            for (int p = 0; p < 8; p++) {
+                mouseData m_data;
+                memset(&m_data, 0, sizeof(m_data));
+                if (ioMouseGetData(0, &m_data) != 0 || m_data.update == 0)
+                    break;
+                s_mouse_buttons = m_data.buttons;
+                raw_dx += (float)m_data.x_axis;
+                raw_dy += (float)m_data.y_axis;
+                wheel_acc += (int)m_data.wheel;
+            }
+        } else if (s_mouse_connected) {
+            s_mouse_connected = false;
+            s_mouse_buttons = 0;
         }
     }
+
+    if (wheel_acc > 127) wheel_acc = 127;
+    if (wheel_acc < -128) wheel_acc = -128;
+    out->mouse_wheel = (int8_t)wheel_acc;
+    out->mouse_lmb = (s_mouse_buttons & 0x01) != 0;
+    out->mouse_rmb = (s_mouse_buttons & 0x02) != 0;
+    out->mouse_mmb = (s_mouse_buttons & 0x04) != 0;
 
     if (raw_dx > 60.0f) raw_dx = 60.0f;
     if (raw_dx < -60.0f) raw_dx = -60.0f;
@@ -247,7 +283,7 @@ void ps3_kbm_update(bool in_menu, bool in_vehicle, bool in_1st_aim, bool allow_r
     }
 
     // --- 5. Pause Menu Controls (Edge-triggered Enter/Space lock) ---
-    if (key_pressed(HID_ESC)) {
+    if (key_pressed(HID_ESC) || key_pressed(0x13)) {
         out->start = true;
         out->active = true;
     }
@@ -288,7 +324,7 @@ void ps3_kbm_update(bool in_menu, bool in_vehicle, bool in_1st_aim, bool allow_r
         if (key_down(HID_H) || lshift)              out->l3 = true;       // Horn / Siren
         if (key_down(HID_Q) || out->numpad[1])      out->l2 = true;       // Look Left
         if (key_down(HID_E) || out->numpad[3])      out->r2 = true;       // Look Right
-        if (key_down(HID_R) || out->numpad[7])      out->dpad_up = true;  // Radio Next
+        if (key_down(HID_R) || out->numpad[7] || out->mouse_wheel != 0) out->dpad_up = true; // Radio Next
         if (key_down(HID_C) || key_down(HID_V))     out->select = true;   // Camera mode
         if (out->mouse_lmb || lctrl || out->numpad[0]) out->circle = true;// Fire / Tank cannon
         if (out->numpad[5] || key_down(HID_TAB))    out->r3 = true;       // Sub-mission
@@ -345,4 +381,8 @@ void ps3_kbm_update(bool in_menu, bool in_vehicle, bool in_1st_aim, bool allow_r
         out->l1 || out->r1 || out->l2 || out->r2 || out->l3 || out->r3 || out->select) {
         out->active = true;
     }
+}
+
+bool ps3_kbm_is_hid_down(unsigned char hid_code) {
+    return s_initialized && s_keys[hid_code];
 }

@@ -38,3 +38,4 @@ void ps3_kbm_update(bool in_menu, bool in_vehicle, bool in_1st_aim, bool allow_r
 
 void ps3_kbm_set_sensitivity(float sens);
 float ps3_kbm_get_sensitivity(void);
+bool ps3_kbm_is_hid_down(unsigned char hid_code);
