@@ -187,7 +187,7 @@ void ps3_kbm_update(bool in_menu, bool in_vehicle, bool in_1st_aim, bool allow_r
     float raw_dx = 0.0f, raw_dy = 0.0f;
     if (ioMouseGetInfo(&m_info) == 0 && m_info.status[0] != 0) {
         mouseData m_data;
-        if (ioMouseRead(0, &m_data) == 0 && m_data.update != 0) {
+        if (ioMouseGetData(0, &m_data) == 0 && m_data.update != 0) {
             raw_dx = (float)m_data.x_axis;
             raw_dy = (float)m_data.y_axis;
             out->mouse_wheel = m_data.wheel;
