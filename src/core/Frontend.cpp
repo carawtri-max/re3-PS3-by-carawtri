@@ -171,7 +171,7 @@ int8 CMenuManager::m_PrefsUseVibration;
 int8 CMenuManager::m_DisplayControllerOnFoot;
 int8 CMenuManager::m_PrefsVsync = 1;
 int8 CMenuManager::m_PrefsVsyncDisp = 1;
-int8 CMenuManager::m_PrefsFrameLimiter = 1;
+int8 CMenuManager::m_PrefsFrameLimiter = 0;
 int8 CMenuManager::m_PrefsShowSubtitles = 1;
 int8 CMenuManager::m_PrefsSpeakers;
 int32 CMenuManager::m_ControlMethod;
@@ -3862,12 +3862,8 @@ CMenuManager::LoadSettings()
 	int fileHandle = CFileMgr::OpenFile("gta3.set", "r");
 
 	int32 prevLang = m_PrefsLanguage;
-#if GTA_VERSION >= GTA3_PC_11
-	CMBlur::BlurOn = (_dwOperatingSystemVersion != OS_WIN98);
-#else
-	CMBlur::BlurOn = true;
-#endif
-	MousePointerStateHelper.bInvertVertically = true;
+	CMBlur::BlurOn = false;
+	MousePointerStateHelper.bInvertVertically = false;
 
 	// 50 is silly
 	char Ver[50];
@@ -3941,10 +3937,8 @@ CMenuManager::LoadSettings()
 	}
 #endif
 #ifdef __PS3__
-	// a pad only: the PS2 controls (lock-on targeting, classic camera), never
-	// the PC "standard" ones (mouse camera, free aim, no lock-on)
-	m_ControlMethod = CONTROL_CLASSIC;
-	CCamera::m_bUseMouse3rdPerson = false;
+	m_ControlMethod = CONTROL_STANDARD;
+	CCamera::m_bUseMouse3rdPerson = true;
 	m_PrefsControllerType = CONTROLLER_DUALSHOCK3;
 #endif
 
@@ -5267,12 +5261,12 @@ CMenuManager::ProcessButtonPresses(void)
 						DMAudio.PlayFrontEndTrack(m_PrefsRadioStation, 1);
 						SaveSettings();
 					} else if (m_nCurrScreen == MENUPAGE_DISPLAY_SETTINGS) {
-						m_PrefsFrameLimiter = true;
+						m_PrefsFrameLimiter = false;
 						m_PrefsBrightness = 256;
 						m_PrefsVsyncDisp = true;
-						m_PrefsLOD = 1.2f;
+						m_PrefsLOD = 1.7f;
 						m_PrefsVsync = true;
-						CRenderer::ms_lodDistScale = 1.2f;
+						CRenderer::ms_lodDistScale = 1.7f;
 #ifdef ASPECT_RATIO_SCALE
 						m_PrefsUseWideScreen = AR_AUTO;
 #else
@@ -5317,14 +5311,10 @@ CMenuManager::ProcessButtonPresses(void)
 							ControlsManager.InitDefaultControlConfigJoyPad(count);
 						}
 #endif
-#ifdef __PS3__
-						m_ControlMethod = CONTROL_CLASSIC;
-						CCamera::m_bUseMouse3rdPerson = false;
-#else
 						m_ControlMethod = CONTROL_STANDARD;
-#endif
+						CCamera::m_bUseMouse3rdPerson = true;
 #ifdef FIX_BUGS
-						MousePointerStateHelper.bInvertVertically = true;
+						MousePointerStateHelper.bInvertVertically = false;
 						TheCamera.m_fMouseAccelVertical = 0.003f;
 #else
 						MousePointerStateHelper.bInvertVertically = false;

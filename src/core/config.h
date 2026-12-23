@@ -539,4 +539,8 @@ enum Config {
 #undef MISSION_REPLAY		// mobile: autosaves when a mission starts; the PC game never did
 #define GAMEPAD_MENU		// pad settings page (setup 1-4, controller picture, invert, vibration) instead of the mouse one
 #define NO_MOVIES
+// Authentic PC GTA III shading preset
+#undef PS2_MATFX
+#undef PS2_ALPHA_TEST
+#define PC_WATER
 #endif
