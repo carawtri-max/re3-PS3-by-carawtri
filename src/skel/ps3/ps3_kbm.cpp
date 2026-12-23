@@ -27,6 +27,7 @@ enum {
     HID_RIGHT = 0x4F, HID_LEFT = 0x50, HID_DOWN = 0x51, HID_UP = 0x52,
 
     // NumLock & Physical Numpad 0-9
+    HID_F4 = 0x3D,
     HID_NUMLOCK = 0x53,
     HID_KP_1 = 0x59, HID_KP_2 = 0x5A, HID_KP_3 = 0x5B,
     HID_KP_4 = 0x5C, HID_KP_5 = 0x5D, HID_KP_6 = 0x5E,
@@ -37,7 +38,10 @@ enum {
 static bool s_initialized = false;
 static bool s_keys[256];
 static bool s_prev_keys[256];
-static uint8_t s_mkey = 0; // Bit 0: LCtrl, Bit 1: LShift, Bit 2: LAlt, Bit 6: RAlt
+static bool s_kb_connected = false;
+static bool s_mod_shift = false;
+static bool s_mod_ctrl = false;
+static bool s_mod_ralt = false;
 
 static bool s_hybrid_numpad_toggle = false;
 
@@ -93,10 +97,11 @@ void ps3_kbm_init(const char* usrdir_path) {
     memset(s_keys, 0, sizeof(s_keys));
     memset(s_prev_keys, 0, sizeof(s_prev_keys));
 
+    s_kb_connected = false;
+    s_mod_shift = false;
+    s_mod_ctrl = false;
+    s_mod_ralt = false;
     ioKbInit(1);
-    ioKbSetCodeType(0, KB_CODETYPE_RAW);
-    ioKbSetReadMode(0, KB_RMODE_INPUTCHAR);
-
     ioMouseInit(1);
 
     load_kbm_ini(usrdir_path);
@@ -107,6 +112,7 @@ void ps3_kbm_shutdown(void) {
     if (!s_initialized) return;
     ioKbEnd();
     ioMouseEnd();
+    s_kb_connected = false;
     s_initialized = false;
 }
 
@@ -127,13 +133,30 @@ void ps3_kbm_update(bool in_menu, bool in_vehicle, bool in_1st_aim, bool allow_r
 
     memcpy(s_prev_keys, s_keys, sizeof(s_keys));
 
-    // --- 1. Poll USB Keyboard ---
+    // --- 1. Poll USB Keyboard (KB_RMODE_PACKET + Big-Endian _KbMkeyS, proven from reVC-PS3) ---
     KbInfo kb_info;
+    memset(&kb_info, 0, sizeof(kb_info));
     if (ioKbGetInfo(&kb_info) == 0 && kb_info.status[0] != 0) {
-        KbData kb_data;
-        if (ioKbRead(0, &kb_data) == 0 && kb_data.nb_keycode > 0) {
+        if (!s_kb_connected) {
+            s_kb_connected = true;
+            ioKbClearBuf(0);
+            ioKbSetCodeType(0, KB_CODETYPE_RAW);
+            ioKbSetReadMode(0, KB_RMODE_PACKET);
             memset(s_keys, 0, sizeof(s_keys));
-            s_mkey = kb_data.mkey._KbMkeyU.mkeys;
+        }
+
+        for (int p = 0; p < 8; p++) {
+            KbData kb_data;
+            memset(&kb_data, 0, sizeof(kb_data));
+            if (ioKbRead(0, &kb_data) != 0 || kb_data.nb_keycode == 0)
+                break;
+
+            memset(s_keys, 0, sizeof(s_keys));
+            s_mod_shift = (kb_data.mkey._KbMkeyU._KbMkeyS.l_shift != 0) ||
+                          (kb_data.mkey._KbMkeyU._KbMkeyS.r_shift != 0);
+            s_mod_ctrl  = (kb_data.mkey._KbMkeyU._KbMkeyS.l_ctrl != 0) ||
+                          (kb_data.mkey._KbMkeyU._KbMkeyS.r_ctrl != 0);
+            s_mod_ralt  = (kb_data.mkey._KbMkeyU._KbMkeyS.r_alt != 0);
 
             for (int i = 0; i < kb_data.nb_keycode; i++) {
                 uint16_t code = kb_data.keycode[i] & 0xFF;
@@ -142,17 +165,20 @@ void ps3_kbm_update(bool in_menu, bool in_vehicle, bool in_1st_aim, bool allow_r
                 }
             }
         }
-    } else {
+    } else if (s_kb_connected) {
+        s_kb_connected = false;
         memset(s_keys, 0, sizeof(s_keys));
-        s_mkey = 0;
+        s_mod_shift = false;
+        s_mod_ctrl = false;
+        s_mod_ralt = false;
     }
 
     // --- 2. Hybrid Numpad 0-9 Resolver ---
     // Toggle hybrid mode with NumLock, or hold Right Alt (0x40) temporarily
-    if (key_pressed(HID_NUMLOCK)) {
+    if (key_pressed(HID_NUMLOCK) || key_pressed(HID_F4)) {
         s_hybrid_numpad_toggle = !s_hybrid_numpad_toggle;
     }
-    bool ralt_held = (s_mkey & 0x40) != 0;
+    bool ralt_held = s_mod_ralt;
     bool use_top_row_as_numpad = s_hybrid_numpad_toggle || ralt_held;
     out->hybrid_numpad_active = use_top_row_as_numpad;
 
@@ -251,8 +277,8 @@ void ps3_kbm_update(bool in_menu, bool in_vehicle, bool in_1st_aim, bool allow_r
     out->ly = (int16_t)move_y;
 
     // --- 7. Vehicle vs On-Foot Bindings (using Hybrid numpad[0..9]) ---
-    bool lshift = (s_mkey & 0x02) != 0;
-    bool lctrl  = (s_mkey & 0x01) != 0;
+    bool lshift = s_mod_shift;
+    bool lctrl  = s_mod_ctrl;
 
     if (in_vehicle) {
         if (key_down(HID_W) || key_down(HID_UP))    out->cross = true;    // Accelerate
@@ -260,27 +286,31 @@ void ps3_kbm_update(bool in_menu, bool in_vehicle, bool in_1st_aim, bool allow_r
         if (key_down(HID_SPACE))                    out->r1 = true;       // Handbrake
         if (key_down(HID_F) || key_down(HID_ENTER)) out->triangle = true; // Exit vehicle
         if (key_down(HID_H) || lshift)              out->l3 = true;       // Horn / Siren
-        if (key_down(HID_Q))                        out->l2 = true;       // Look Left
-        if (key_down(HID_E))                        out->r2 = true;       // Look Right
-        if (key_down(HID_R) || out->numpad[0])      out->dpad_up = true;  // Radio
+        if (key_down(HID_Q) || out->numpad[1])      out->l2 = true;       // Look Left
+        if (key_down(HID_E) || out->numpad[3])      out->r2 = true;       // Look Right
+        if (key_down(HID_R) || out->numpad[7])      out->dpad_up = true;  // Radio Next
         if (key_down(HID_C) || key_down(HID_V))     out->select = true;   // Camera mode
         if (out->mouse_lmb || lctrl || out->numpad[0]) out->circle = true;// Fire / Tank cannon
         if (out->numpad[5] || key_down(HID_TAB))    out->r3 = true;       // Sub-mission
 
-        // Hybrid Numpad 4/6/8/2/9 -> Right Stick (Rhino Turret & Dodo Pitch)
+        // Dodo pitch on Left Stick (Num 9/8 = Nose Down/Forward, Num 6/2 = Nose Up/Back)
+        if (out->numpad[9] || out->numpad[8]) out->ly = -127;
+        if (out->numpad[6] || out->numpad[2]) out->ly =  127;
+
+        // Numpad 4/6/8/2/9 -> Right Stick (Rhino Turret & Firetruck Cannon)
         int16_t r_x = 0, r_y = 0;
         if (out->numpad[4]) r_x -= 127; // Turret Left
-        if (out->numpad[6]) r_x += 127; // Turret Right / Dodo Pitch Up
-        if (out->numpad[8] || out->numpad[9]) r_y -= 127; // Turret Up / Dodo Pitch Down
+        if (out->numpad[6]) r_x += 127; // Turret Right
+        if (out->numpad[8] || out->numpad[9]) r_y -= 127; // Turret Up
         if (out->numpad[2]) r_y += 127; // Turret Down
         if (r_x != 0) out->rx = r_x;
         if (r_y != 0) out->ry = r_y;
     } else {
         // On-Foot
-        if (key_down(HID_SPACE) || lshift)          out->cross = true;    // Sprint
-        if (key_down(HID_E) || out->numpad[0])      out->square = true;   // Jump
+        if (lshift)                                 out->cross = true;    // Sprint (Left/Right Shift)
+        if (key_down(HID_SPACE) || key_down(HID_E)) out->square = true;   // Jump
         if (key_down(HID_F) || key_down(HID_ENTER)) out->triangle = true; // Enter vehicle
-        if (out->mouse_lmb || lctrl)                out->circle = true;   // Fire / Attack
+        if (out->mouse_lmb || lctrl || out->numpad[0]) out->circle = true;// Fire / Attack
         if (key_down(HID_C) || key_down(HID_V))     out->select = true;   // Change camera
 
         if (out->mouse_rmb && allow_rmb_aim) {
@@ -291,8 +321,8 @@ void ps3_kbm_update(bool in_menu, bool in_vehicle, bool in_1st_aim, bool allow_r
             if (out->mouse_wheel > 0 || out->numpad[9]) out->square = true; // Zoom In
             if (out->mouse_wheel < 0 || out->numpad[3]) out->cross = true;  // Zoom Out
         } else {
-            if (out->mouse_wheel > 0 || key_down(HID_Q) || out->numpad[7]) out->l2 = true; // Prev Weapon
-            if (out->mouse_wheel < 0 || key_down(HID_R) || out->numpad[9]) out->r2 = true; // Next Weapon
+            if (out->mouse_wheel > 0 || key_down(HID_Q) || out->numpad[1] || out->numpad[4] || out->numpad[7]) out->l2 = true; // Prev Weapon
+            if (out->mouse_wheel < 0 || key_down(HID_R) || out->numpad[3] || out->numpad[9]) out->r2 = true; // Next Weapon
         }
 
         if (out->mouse_mmb || out->numpad[5]) out->r3 = true; // Look Behind
