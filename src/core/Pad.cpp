@@ -140,6 +140,27 @@ void TankCheat()
 	}
 }
 
+
+void PS3_SpawnVehicle(int model)
+{
+	CStreaming::RequestModel(model, 0);
+	CStreaming::LoadAllRequestedModels(false);
+	if (CStreaming::ms_aInfoForModel[model].m_loadState == STREAMSTATE_LOADED) {
+		int32 node = ThePaths.FindNodeClosestToCoors(FindPlayerCoors(), PATH_CAR, 100.0f);
+		if (node < 0) return;
+		CAutomobile *car = new CAutomobile(model, RANDOM_VEHICLE);
+		if (car != nil) {
+			CVector pos = ThePaths.m_pathNodes[node].GetPosition();
+			pos.z += 4.0f;
+			car->SetPosition(pos);
+			car->SetOrientation(0.0f, 0.0f, DEGTORAD(200.0f));
+			car->SetStatus(STATUS_ABANDONED);
+			car->m_nDoorLock = CARLOCK_UNLOCKED;
+			CWorld::Add(car);
+		}
+	}
+}
+
 void BlowUpCarsCheat()
 {
 	CHud::SetHelpMessage(TheText.Get("CHEAT1"), true);

@@ -45,7 +45,9 @@ static bool s_mouse_connected = false;
 static uint8_t s_mouse_buttons = 0;
 static bool s_mod_shift = false;
 static bool s_mod_ctrl = false;
-static bool s_mod_ralt = false;
+static bool s_mod_lalt = false;
+static bool s_mod_lalt = false;
+    s_mod_ralt = false;
 
 static bool s_hybrid_numpad_toggle = false;
 
@@ -106,6 +108,7 @@ void ps3_kbm_init(const char* usrdir_path) {
     s_mouse_buttons = 0;
     s_mod_shift = false;
     s_mod_ctrl = false;
+    s_mod_lalt = false;
     s_mod_ralt = false;
     ioKbInit(1);
     ioMouseInit(1);
@@ -164,6 +167,7 @@ void ps3_kbm_update(bool in_menu, bool in_vehicle, bool in_1st_aim, bool allow_r
                           (kb_data.mkey._KbMkeyU._KbMkeyS.r_shift != 0);
             s_mod_ctrl  = (kb_data.mkey._KbMkeyU._KbMkeyS.l_ctrl != 0) ||
                           (kb_data.mkey._KbMkeyU._KbMkeyS.r_ctrl != 0);
+            s_mod_lalt  = (kb_data.mkey._KbMkeyU._KbMkeyS.l_alt != 0);
             s_mod_ralt  = (kb_data.mkey._KbMkeyU._KbMkeyS.r_alt != 0);
 
             for (int i = 0; i < kb_data.nb_keycode; i++) {
@@ -178,7 +182,8 @@ void ps3_kbm_update(bool in_menu, bool in_vehicle, bool in_1st_aim, bool allow_r
         memset(s_keys, 0, sizeof(s_keys));
         s_mod_shift = false;
         s_mod_ctrl = false;
-        s_mod_ralt = false;
+        s_mod_lalt = false;
+    s_mod_ralt = false;
     }
 
     // --- 2. Hybrid Numpad 0-9 Resolver ---
@@ -385,4 +390,8 @@ void ps3_kbm_update(bool in_menu, bool in_vehicle, bool in_1st_aim, bool allow_r
 
 bool ps3_kbm_is_hid_down(unsigned char hid_code) {
     return s_initialized && s_keys[hid_code];
+}
+
+bool ps3_kbm_is_lalt_down(void) {
+    return s_initialized && s_mod_lalt;
 }

@@ -318,6 +318,65 @@ void CHud::SetVehicleName(wchar *name)
 	m_pVehicleName = name;
 }
 
+
+extern bool gPS3ShowPcOverlay;
+static void
+PS3_DrawPcFpsAndSpeedo(void)
+{
+	if (!gPS3ShowPcOverlay || FrontEndMenuManager.m_bMenuActive)
+		return;
+
+	static uint32 s_lastMs = 0;
+	static int s_frames = 0;
+	static int s_fps = 60;
+	s_frames++;
+	uint32 now = CTimer::GetTimeInMilliseconds();
+	if (s_lastMs == 0) s_lastMs = now;
+	if (now - s_lastMs >= 500) {
+		uint32 dt = now - s_lastMs;
+		if (dt > 0) s_fps = (s_frames * 1000) / (int)dt;
+		s_frames = 0;
+		s_lastMs = now;
+	}
+
+	char buf[48];
+	wchar wbuf[48];
+	snprintf(buf, sizeof(buf), "FPS %d", s_fps);
+	int i = 0;
+	for (; buf[i] && i < 47; i++) wbuf[i] = (wchar)(unsigned char)buf[i];
+	wbuf[i] = 0;
+
+	CFont::SetBackgroundOff();
+	CFont::SetPropOn();
+	CFont::SetScale(SCREEN_SCALE_X(0.55f), SCREEN_SCALE_Y(0.85f));
+	CFont::SetFontStyle(FONT_HEADING);
+	CFont::SetCentreOff();
+	CFont::SetRightJustifyOff();
+	CFont::SetWrapx(SCREEN_WIDTH);
+	CFont::SetDropShadowPosition(1);
+	CFont::SetDropColor(CRGBA(0, 0, 0, 220));
+	if (s_fps >= 50)      CFont::SetColor(CRGBA(80, 255, 120, 255));
+	else if (s_fps >= 30) CFont::SetColor(CRGBA(255, 220, 60, 255));
+	else                  CFont::SetColor(CRGBA(255, 70, 70, 255));
+	CFont::PrintString(SCREEN_SCALE_X(18.0f), SCREEN_SCALE_Y(14.0f), wbuf);
+
+	CVehicle *veh = FindPlayerVehicle();
+	if (veh) {
+		int kmh = (int)(veh->m_vecMoveSpeed.Magnitude() * 180.0f);
+		snprintf(buf, sizeof(buf), "%d KM/H", kmh);
+		i = 0;
+		for (; buf[i] && i < 47; i++) wbuf[i] = (wchar)(unsigned char)buf[i];
+		wbuf[i] = 0;
+		CFont::SetRightJustifyOn();
+		CFont::SetRightJustifyWrap(0.0f);
+		CFont::SetScale(SCREEN_SCALE_X(0.75f), SCREEN_SCALE_Y(1.15f));
+		CFont::SetColor(CRGBA(0, 235, 255, 255));
+		CFont::PrintString(SCREEN_SCALE_FROM_RIGHT(22.0f), SCREEN_SCALE_FROM_BOTTOM(38.0f), wbuf);
+		CFont::SetRightJustifyOff();
+	}
+	CFont::SetDropShadowPosition(0);
+}
+
 void CHud::Draw()
 {
 	// disable hud via second controller
@@ -1316,6 +1375,7 @@ void CHud::Draw()
 			BigMessageInUse[2] = 0.0f;
 		}
 	}
+	PS3_DrawPcFpsAndSpeedo();
 }
 
 void CHud::DrawAfterFade()

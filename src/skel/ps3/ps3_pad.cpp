@@ -25,6 +25,13 @@
 #include "Weapon.h"
 #include <stdio.h>
 #include <math.h>
+#include "Radar.h"
+#include "Streaming.h"
+#include "ModelIndices.h"
+extern void WeaponCheat();
+extern void PS3_SpawnVehicle(int model);
+bool gPS3ShowPcOverlay = true;
+
 
 
 #define STICK_CENTER 128
@@ -457,6 +464,54 @@ PS3_ProcessPCHotkeys(void)
 	}
 
 	p_ins = k_ins; p_home = k_home; p_pgdn = k_pgdn; p_end = k_end; p_del = k_del;
+
+
+	// --- PC Alt+ Hotkeys: Alt+F (FPS/Speedo), Alt+T (Waypoint Teleport), Alt+W (Weapons), Alt+1..5 (Car Spawner) ---
+	static bool pa_f = false, pa_t = false, pa_w = false;
+	static bool pa_1 = false, pa_2 = false, pa_3 = false, pa_4 = false, pa_5 = false;
+	bool lalt = ps3_kbm_is_lalt_down();
+	bool ka_f = lalt && ps3_kbm_is_hid_down(0x09); // Alt+F
+	bool ka_t = lalt && ps3_kbm_is_hid_down(0x17); // Alt+T
+	bool ka_w = lalt && ps3_kbm_is_hid_down(0x1A); // Alt+W
+	bool ka_1 = lalt && ps3_kbm_is_hid_down(0x1E); // Alt+1 Infernus
+	bool ka_2 = lalt && ps3_kbm_is_hid_down(0x1F); // Alt+2 Rhino Tank
+	bool ka_3 = lalt && ps3_kbm_is_hid_down(0x20); // Alt+3 PCJ-600
+	bool ka_4 = lalt && ps3_kbm_is_hid_down(0x21); // Alt+4 Cheetah
+	bool ka_5 = lalt && ps3_kbm_is_hid_down(0x22); // Alt+5 Hunter Heli
+
+	if (ka_f && !pa_f) {
+		gPS3ShowPcOverlay = !gPS3ShowPcOverlay;
+		PS3_ShowToast(gPS3ShowPcOverlay ? "PC FPS + SPEEDOMETER: ON" : "PC FPS + SPEEDOMETER: OFF");
+	}
+#ifdef MAP_ENHANCEMENTS
+	if (ka_t && !pa_t) {
+		if (CRadar::TargetMarkerId != -1) {
+			CVector tpos = CRadar::TargetMarkerPos;
+			tpos.z = CWorld::FindGroundZForCoord(tpos.x, tpos.y) + 2.0f;
+			CStreaming::LoadScene(tpos);
+			tpos.z = CWorld::FindGroundZForCoord(tpos.x, tpos.y) + 2.0f;
+			if (gv) {
+				gv->Teleport(tpos);
+				gv->m_vecMoveSpeed = CVector(0.0f, 0.0f, 0.0f);
+			} else if (gp) {
+				gp->Teleport(tpos);
+				gp->m_vecMoveSpeed = CVector(0.0f, 0.0f, 0.0f);
+			}
+			PS3_ShowToast("PC TELEPORTED TO WAYPOINT!");
+		} else {
+			PS3_ShowToast("RIGHT-CLICK MAP TO SET WAYPOINT FIRST");
+		}
+	}
+#endif
+	if (ka_w && !pa_w) { WeaponCheat(); PS3_ShowToast("PC FULL WEAPON LOADOUT GIVEN!"); }
+	if (ka_1 && !pa_1) { PS3_SpawnVehicle(MI_INFERNUS); PS3_ShowToast("PC SPAWNED: INFERNUS"); }
+	if (ka_2 && !pa_2) { PS3_SpawnVehicle(MI_RHINO);    PS3_ShowToast("PC SPAWNED: RHINO TANK"); }
+	if (ka_3 && !pa_3) { PS3_SpawnVehicle(MI_BANSHEE);  PS3_ShowToast("PC SPAWNED: BANSHEE"); }
+	if (ka_4 && !pa_4) { PS3_SpawnVehicle(MI_CHEETAH);  PS3_ShowToast("PC SPAWNED: CHEETAH"); }
+	if (ka_5 && !pa_5) { PS3_SpawnVehicle(MI_DODO);     PS3_ShowToast("PC SPAWNED: DODO PLANE"); }
+
+	pa_f = ka_f; pa_t = ka_t; pa_w = ka_w;
+	pa_1 = ka_1; pa_2 = ka_2; pa_3 = ka_3; pa_4 = ka_4; pa_5 = ka_5;
 
 	pf5 = f5; pf8 = f8; pf9 = f9; pf10 = f10; pf11 = f11; pf12 = f12;
 }
