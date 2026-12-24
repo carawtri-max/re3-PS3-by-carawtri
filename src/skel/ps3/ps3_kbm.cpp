@@ -46,8 +46,7 @@ static uint8_t s_mouse_buttons = 0;
 static bool s_mod_shift = false;
 static bool s_mod_ctrl = false;
 static bool s_mod_lalt = false;
-static bool s_mod_lalt = false;
-    s_mod_ralt = false;
+static bool s_mod_ralt = false;
 
 static bool s_hybrid_numpad_toggle = false;
 
